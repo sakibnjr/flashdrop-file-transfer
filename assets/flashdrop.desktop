@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=FlashDrop
+GenericName=LAN File Sharing
+Comment=Ultra-fast, low-RAM cross-platform LAN file sharing app
+Exec=/usr/bin/flashdrop
+Icon=flashdrop
+Terminal=false
+Categories=Network;FileTransfer;Utility;
+Keywords=file;share;lan;transfer;drop;
+StartupNotify=true

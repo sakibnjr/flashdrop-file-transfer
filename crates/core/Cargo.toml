@@ -1,0 +1,14 @@
+[package]
+name = "flashdrop-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "fs", "time", "sync", "macros"] }
+blake3 = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+gethostname = "1"
+rand = "0.9"
+socket2 = { version = "0.5", features = ["all"] }

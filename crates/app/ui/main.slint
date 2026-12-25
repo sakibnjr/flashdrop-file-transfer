@@ -1,0 +1,566 @@
+import { Button, LineEdit, Switch, ScrollView, ProgressIndicator } from "std-widgets.slint";
+
+export struct PeerItem {
+    device_id: string,
+    name: string,
+    os: string,
+    ip: string,
+    port: int,
+}
+
+export struct PickerEntry {
+    name: string,
+    path: string,
+    is_dir: bool,
+    size_text: string,
+    selected: bool,
+}
+
+export component MainWindow inherits Window {
+    title: "FlashDrop — Ultra-Fast LAN File Share";
+    preferred-width: 720px;
+    preferred-height: 620px;
+    min-width: 360px;
+    min-height: 500px;
+    background: #0d1117;
+
+    // App state properties
+    in-out property <string> device-name: "Linux Device";
+    in property <string> local-ip: "Detecting...";
+    in property <string> save-dir: "~/Downloads";
+    in-out property <bool> auto-accept: false;
+    in property <[PeerItem]> peers: [];
+    in-out property <string> manual-ip: "";
+
+    // Incoming transfer request state
+    in property <bool> has-incoming-offer: false;
+    in property <string> incoming-sender: "";
+    in property <string> incoming-summary: "";
+
+    // Active transfer progress state
+    in property <bool> transfer-active: false;
+    in property <string> transfer-title: "";
+    in property <string> transfer-file: "";
+    in property <float> transfer-progress: 0.0;
+    in property <string> transfer-speed: "0.0 MB/s";
+    in property <string> transfer-detail: "";
+
+    // Status message
+    in property <string> status-text: "Ready on LAN — waiting for nearby devices...";
+
+    // In-app File Picker state (used on Android)
+    in property <bool> picker-open: false;
+    in property <string> picker-target-label: "";
+    in property <string> picker-current-dir: "/sdcard/Download";
+    in property <[PickerEntry]> picker-entries: [];
+    in property <int> picker-selected-count: 0;
+    in property <bool> picker-needs-permission: false;
+
+    // Callbacks into Rust
+    callback device-name-changed(string);
+    callback auto-accept-toggled(bool);
+    callback choose-save-dir();
+    callback send-to-peer(string, int, string);
+    callback send-to-manual-ip(string);
+    callback accept-incoming();
+    callback reject-incoming();
+    callback picker-navigate(string);
+    callback picker-go-up();
+    callback picker-toggle-file(int);
+    callback picker-confirm-send();
+    callback picker-close();
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 14px;
+
+        // Header card
+        Rectangle {
+            background: #161b22;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: #30363d;
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: space-between;
+
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text {
+                            text: "FlashDrop";
+                            color: #58a6ff;
+                            font-size: 22px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: "Local IP: " + root.local-ip;
+                            color: #8b949e;
+                            font-size: 12px;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: center;
+                        Text {
+                            text: "Auto-Accept";
+                            color: #c9d1d9;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                        Switch {
+                            checked <=> root.auto-accept;
+                            toggled => { root.auto-accept-toggled(self.checked); }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Text {
+                        text: "Device:";
+                        color: #8b949e;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                    LineEdit {
+                        text <=> root.device-name;
+                        placeholder-text: "Device Name";
+                        horizontal-stretch: 1;
+                        edited(val) => { root.device-name-changed(val); }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text {
+                        text: "Save to: " + root.save-dir;
+                        color: #8b949e;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: "Change Folder";
+                        clicked => { root.choose-save-dir(); }
+                    }
+                }
+            }
+        }
+
+        // Incoming offer banner
+        if root.has-incoming-offer: Rectangle {
+            background: #1c2d42;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: #388bfd;
+
+            HorizontalLayout {
+                padding: 14px;
+                spacing: 12px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text {
+                        text: "Incoming Transfer from " + root.incoming-sender;
+                        color: #ffffff;
+                        font-size: 14px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: root.incoming-summary;
+                        color: #c9d1d9;
+                        font-size: 12px;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button {
+                        text: "Decline";
+                        clicked => { root.reject-incoming(); }
+                    }
+                    Button {
+                        text: "Accept";
+                        primary: true;
+                        clicked => { root.accept-incoming(); }
+                    }
+                }
+            }
+        }
+
+        // Active transfer progress card
+        if root.transfer-active: Rectangle {
+            background: #161b22;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: #238636;
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text {
+                        text: root.transfer-title;
+                        color: #3fb950;
+                        font-size: 14px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: root.transfer-speed;
+                        color: #58a6ff;
+                        font-size: 14px;
+                        font-weight: 700;
+                    }
+                }
+
+                Text {
+                    text: root.transfer-file;
+                    color: #c9d1d9;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+
+                ProgressIndicator {
+                    progress: root.transfer-progress;
+                    height: 10px;
+                }
+
+                Text {
+                    text: root.transfer-detail;
+                    color: #8b949e;
+                    font-size: 11px;
+                }
+            }
+        }
+
+        // Nearby devices list
+        Rectangle {
+            background: #161b22;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: #30363d;
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text {
+                        text: "Nearby Devices (" + root.peers.length + ")";
+                        color: #f0f6fc;
+                        font-size: 15px;
+                        font-weight: 600;
+                    }
+                    Text {
+                        text: "Auto-discovering on LAN";
+                        color: #3fb950;
+                        font-size: 12px;
+                    }
+                }
+
+                if root.peers.length == 0: Rectangle {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 6px;
+                        Text {
+                            text: "No nearby devices found yet";
+                            color: #8b949e;
+                            font-size: 14px;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: "Open FlashDrop on another Linux or Android device on the same Wi-Fi/LAN, or use Direct IP below.";
+                            color: #6e7681;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                if root.peers.length > 0: ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 8px;
+                        alignment: start;
+
+                        for peer in root.peers: Rectangle {
+                            background: #21262d;
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: #30363d;
+
+                            HorizontalLayout {
+                                padding: 12px;
+                                spacing: 12px;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 3px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text {
+                                            text: peer.name;
+                                            color: #f0f6fc;
+                                            font-size: 14px;
+                                            font-weight: 600;
+                                        }
+                                        Rectangle {
+                                            background: #1f6feb;
+                                            border-radius: 4px;
+                                            HorizontalLayout {
+                                                padding-left: 6px;
+                                                padding-right: 6px;
+                                                padding-top: 2px;
+                                                padding-bottom: 2px;
+                                                Text {
+                                                    text: peer.os;
+                                                    color: #ffffff;
+                                                    font-size: 10px;
+                                                    font-weight: 600;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        text: peer.ip + ":" + peer.port;
+                                        color: #8b949e;
+                                        font-size: 12px;
+                                    }
+                                }
+
+                                Button {
+                                    text: "Send Files";
+                                    primary: true;
+                                    clicked => {
+                                        root.send-to-peer(peer.ip, peer.port, peer.name);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Direct IP fallback bar
+        Rectangle {
+            background: #161b22;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: #30363d;
+
+            HorizontalLayout {
+                padding: 10px;
+                spacing: 10px;
+
+                Text {
+                    text: "Direct IP:";
+                    color: #8b949e;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                }
+                LineEdit {
+                    text <=> root.manual-ip;
+                    placeholder-text: "e.g. 192.168.1.42 or 192.168.1.42:45892";
+                    horizontal-stretch: 1;
+                }
+                Button {
+                    text: "Send";
+                    clicked => { root.send-to-manual-ip(root.manual-ip); }
+                }
+            }
+        }
+
+        // Status footer
+        Text {
+            text: root.status-text;
+            color: #8b949e;
+            font-size: 12px;
+            overflow: elide;
+        }
+    }
+
+    // Full-screen In-App File Picker Overlay (Android)
+    if root.picker-open: Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: #0d1117;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+
+            // Picker header
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: 8px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text {
+                        text: "Select Files to Send";
+                        color: #f0f6fc;
+                        font-size: 18px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: "To: " + root.picker-target-label;
+                        color: #58a6ff;
+                        font-size: 12px;
+                    }
+                }
+                Button {
+                    text: "Cancel";
+                    clicked => { root.picker-close(); }
+                }
+            }
+
+            // Quick folder shortcuts
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    text: "Downloads";
+                    clicked => { root.picker-navigate("/sdcard/Download"); }
+                }
+                Button {
+                    text: "Camera";
+                    clicked => { root.picker-navigate("/sdcard/DCIM/Camera"); }
+                }
+                Button {
+                    text: "Pictures";
+                    clicked => { root.picker-navigate("/sdcard/Pictures"); }
+                }
+                Button {
+                    text: "Storage";
+                    clicked => { root.picker-navigate("/sdcard"); }
+                }
+            }
+
+            // Current path + Up button
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    text: "Up";
+                    clicked => { root.picker-go-up(); }
+                }
+                Text {
+                    text: root.picker-current-dir;
+                    color: #8b949e;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+
+            if root.picker-needs-permission: Rectangle {
+                background: #3d1f1f;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: #f85149;
+                VerticalLayout {
+                    padding: 10px;
+                    Text {
+                        text: "Storage access needed: Grant 'All files access' to FlashDrop in Settings -> Apps -> FlashDrop -> Permissions.";
+                        color: #ffa198;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            // File list
+            Rectangle {
+                background: #161b22;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: #30363d;
+                vertical-stretch: 1;
+
+                ScrollView {
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 6px;
+                        alignment: start;
+
+                        for entry[idx] in root.picker-entries: Rectangle {
+                            background: entry.selected ? #1f3a5f : #21262d;
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: entry.selected ? #58a6ff : #30363d;
+                            height: 48px;
+
+                            TouchArea {
+                                clicked => {
+                                    if entry.is_dir {
+                                        root.picker-navigate(entry.path);
+                                    } else {
+                                        root.picker-toggle-file(idx);
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 10px;
+                                alignment: space-between;
+
+                                Text {
+                                    text: (entry.is_dir ? "[DIR] " : (entry.selected ? "[x] " : "[ ] ")) + entry.name;
+                                    color: entry.is_dir ? #79c0ff : #f0f6fc;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+
+                                Text {
+                                    text: entry.size_text;
+                                    color: #8b949e;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom send bar
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: 10px;
+                Text {
+                    text: root.picker-selected-count + " file(s) selected";
+                    color: #c9d1d9;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                }
+                Button {
+                    text: "Send Selected (" + root.picker-selected-count + ")";
+                    primary: true;
+                    enabled: root.picker-selected-count > 0;
+                    clicked => { root.picker-confirm-send(); }
+                }
+            }
+        }
+    }
+}

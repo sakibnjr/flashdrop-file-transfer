@@ -1,0 +1,76 @@
+[package]
+name = "flashdrop-app"
+version.workspace = true
+edition.workspace = true
+description = "Ultra-fast, low-RAM cross-platform LAN file sharing app"
+license = "MIT"
+
+[lib]
+name = "flashdrop_app"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "flashdrop"
+path = "src/main.rs"
+
+[dependencies]
+flashdrop-core = { path = "../core" }
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+dirs = "6"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+slint = { version = "1", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-femtovg", "renderer-software"] }
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "1", default-features = false, features = ["compat-1-2", "std", "backend-android-activity-06"] }
+
+[build-dependencies]
+slint-build = "1"
+
+[package.metadata.generate-rpm]
+name = "flashdrop"
+assets = [
+    { source = "../../target/release/flashdrop", dest = "/usr/bin/flashdrop", mode = "755" },
+    { source = "../../assets/flashdrop.desktop", dest = "/usr/share/applications/flashdrop.desktop", mode = "644" },
+    { source = "../../assets/flashdrop.svg", dest = "/usr/share/icons/hicolor/scalable/apps/flashdrop.svg", mode = "644" },
+]
+
+[package.metadata.android]
+package = "com.flashdrop.app"
+label = "FlashDrop"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 34
+
+[package.metadata.android.signing.release]
+path = "../../flashdrop-release.keystore"
+keystore_password = "flashdrop123"
+
+[package.metadata.android.application]
+uses_cleartext_traffic = true
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.ACCESS_NETWORK_STATE"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.ACCESS_WIFI_STATE"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.CHANGE_WIFI_MULTICAST_STATE"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.READ_EXTERNAL_STORAGE"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.WRITE_EXTERNAL_STORAGE"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.MANAGE_EXTERNAL_STORAGE"
+
+
