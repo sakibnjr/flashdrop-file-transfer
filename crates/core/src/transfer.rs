@@ -391,9 +391,10 @@ mod tests {
         .await
         .unwrap();
 
+        let target_addr = SocketAddr::from(([127, 0, 0, 1], addr.port()));
         let started = Instant::now();
         send_files(
-            addr,
+            target_addr,
             "Local Receiver".to_string(),
             "sender-1".to_string(),
             "Local Sender".to_string(),
